@@ -79,7 +79,6 @@ hh_utm["dist_water_m"] = hh_utm.geometry.apply(lambda g: water_utm.distance(g).m
 hh_utm["dist_clinic_m"] = hh_utm.geometry.apply(lambda g: clinics_utm.distance(g).min()).round(1)
 hh_utm["within_1km_water"] = np.where(hh_utm["dist_water_m"] <= 1000, "Inside 1km Buffer", "Underserved (>1km)")
 
-# Simulate 14-Day Diarrhea Incidence Driven by Spatial Distance & Hygiene
 risk_logit = (
     -2.2
     + 0.0012 * hh_utm["dist_water_m"]
@@ -89,7 +88,6 @@ risk_logit = (
 prob = 1 / (1 + np.exp(-risk_logit))
 hh_utm["diarrhea_14d"] = np.random.binomial(1, prob)
 
-# Local Spatial Autocorrelation (Getis-Ord Gi* Z-score within 1,200m bandwidth)
 global_mean = hh_utm["diarrhea_14d"].mean()
 global_std = hh_utm["diarrhea_14d"].std()
 
@@ -111,28 +109,40 @@ hh_utm["hotspot_class"] = np.select(
     default="Not Significant"
 )
 
-# 6. Export GeoJSON & Build Interactive Leaflet/Folium Web Map
+# 6. Export GeoJSON & Build Clean Watermark-Free Interactive Web GIS Map
 gdf_hh_final = hh_utm.to_crs("EPSG:4326")
 gdf_hh_final.to_file("data/kisumu_wash_spatial_audit.geojson", driver="GeoJSON")
 
-m = folium.Map(location=[-0.0950, 34.7750], zoom_start=12, tiles="CartoDB positron")
+# Use OpenStreetMap (zero API key watermark) + Esri World Imagery Satellite Layer
+m = folium.Map(location=[-0.0950, 34.7750], zoom_start=13, tiles="OpenStreetMap", name="Street Map (OSM)")
 
+folium.TileLayer(
+    tiles="https://arcgisonline.com{z}/{y}/{x}",
+    attr="Esri World Imagery",
+    name="Esri Satellite Imagery",
+    overlay=False,
+    control=True
+).add_to(m)
+
+# Layer 1: 1,000m Functional Water Catchment Buffers
 buffer_layer = folium.FeatureGroup(name="1,000m Water Catchment Buffers (UTM 36S)", show=True)
 water_buffers = water_utm.copy()
 water_buffers["geometry"] = water_buffers.geometry.buffer(1000)
 for _, row in water_buffers.to_crs("EPSG:4326").iterrows():
     folium.GeoJson(
         row["geometry"],
-        style_function=lambda x: {"fillColor": "#0ea5e9", "color": "#0284c7", "weight": 1.5, "fillOpacity": 0.14},
-        tooltip=f"{row['facility_id']} ({row['facility_type']}) — 1km Service Buffer"
+        style_function=lambda x: {"fillColor": "#0284c7", "color": "#0369a1", "weight": 2, "fillOpacity": 0.16},
+        tooltip=f"{row['facility_id']} ({row['facility_type']}) — 1,000m Service Buffer"
     ).add_to(buffer_layer)
 buffer_layer.add_to(m)
 
+# Layer 2: Diarrhea Hotspot Heatmap
 heat_layer = folium.FeatureGroup(name="14-Day Diarrhea Hotspot Density (Gi*)", show=True)
 heat_data = [[r.lat, r.lon, r.diarrhea_14d] for _, r in gdf_hh_final.iterrows() if r.diarrhea_14d == 1]
-HeatMap(heat_data, radius=18, blur=14, min_opacity=0.35).add_to(heat_layer)
+HeatMap(heat_data, radius=22, blur=16, min_opacity=0.4).add_to(heat_layer)
 heat_layer.add_to(m)
 
+# Layer 3: Surveyed Households Cluster
 hh_cluster = MarkerCluster(name="Surveyed Households (n=300)", show=False).add_to(m)
 for _, r in gdf_hh_final.iterrows():
     color = "#dc2626" if r["diarrhea_14d"] == 1 else "#16a34a"
@@ -151,6 +161,7 @@ for _, r in gdf_hh_final.iterrows():
         ),
     ).add_to(hh_cluster)
 
+# Layer 4: Functional Water Points & Health Clinics
 fac_layer = folium.FeatureGroup(name="Water Points & Health Clinics", show=True)
 for _, r in gdf_water.iterrows():
     folium.Marker(
@@ -167,26 +178,38 @@ for _, r in gdf_clinics.iterrows():
     ).add_to(fac_layer)
 fac_layer.add_to(m)
 
+# Sleek Executive Dark-Header KPI Card + Legend
 summary_html = f"""
-<div style="position: fixed; bottom: 24px; left: 24px; z-index: 9999; background: white; padding: 14px 18px;
-            border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.18); font-family: Arial, sans-serif; width: 295px;">
-  <h4 style="margin: 0 0 6px 0; color: #0f172a; font-size: 14px;">Kisumu WASH &amp; GIS Accessibility Audit</h4>
-  <p style="margin: 0 0 8px 0; font-size: 11px; color: #475569;">CRS: WGS84 (EPSG:4326) &amp; UTM 36S (EPSG:32736)</p>
-  <div style="font-size: 12px; line-height: 1.5; color: #1e293b;">
-    • <b>Households Audited:</b> {len(gdf_hh_final)} (6 Sub-Counties)<br>
-    • <b>Underserved (&gt;1km Buffer):</b> {(gdf_hh_final['dist_water_m'] > 1000).mean()*100:.1f}%<br>
-    • <b>Mean Distance to Water:</b> {gdf_hh_final['dist_water_m'].mean():.0f} m<br>
-    • <b>Diarrhea Rate (&gt;1km vs &le;1km):</b>
-      {gdf_hh_final[gdf_hh_final['dist_water_m']>1000]['diarrhea_14d'].mean()*100:.1f}% vs.
-      {gdf_hh_final[gdf_hh_final['dist_water_m']<=1000]['diarrhea_14d'].mean()*100:.1f}%
+<div style="position: fixed; bottom: 16px; left: 12px; z-index: 9999; background: rgba(255, 255, 255, 0.96);
+            border-radius: 10px; box-shadow: 0 4px 16px rgba(15,23,42,0.22); font-family: 'Segoe UI', Arial, sans-serif;
+            width: 280px; overflow: hidden; border: 1px solid #cbd5e1;">
+  <div style="background: #0f172a; color: #f8fafc; padding: 10px 14px;">
+    <div style="font-weight: 700; font-size: 13px; letter-spacing: 0.2px;">Kisumu Basin WASH &amp; GIS Audit</div>
+    <div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">CRS: WGS84 (EPSG:4326) &rarr; UTM 36S (EPSG:32736)</div>
+  </div>
+  <div style="padding: 10px 14px; font-size: 11.5px; line-height: 1.55; color: #1e293b;">
+    <div><b>Households Audited:</b> {len(gdf_hh_final)} (6 Sub-Counties)</div>
+    <div><b>Underserved (&gt;1km Buffer):</b> <span style="color:#dc2626;font-weight:700;">{(gdf_hh_final['dist_water_m'] > 1000).mean()*100:.1f}%</span></div>
+    <div><b>Mean Distance to Water:</b> {gdf_hh_final['dist_water_m'].mean():.0f} m</div>
+    <div><b>Diarrhea (&gt;1km vs &le;1km):</b>
+      <span style="color:#dc2626;font-weight:700;">{gdf_hh_final[gdf_hh_final['dist_water_m']>1000]['diarrhea_14d'].mean()*100:.1f}%</span> vs.
+      <span style="color:#16a34a;font-weight:700;">{gdf_hh_final[gdf_hh_final['dist_water_m']<=1000]['diarrhea_14d'].mean()*100:.1f}%</span>
+    </div>
+    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0; font-size: 10.5px; color: #475569;">
+      <span style="color:#0284c7;">&#9679;</span> Water Point &nbsp;
+      <span style="color:#dc2626;">&#9679;</span> Health Clinic &nbsp;
+      <span style="color:#0369a1;">&#9711;</span> 1km Buffer
+    </div>
   </div>
 </div>
 """
 m.get_root().html.add_child(folium.Element(summary_html))
-folium.LayerControl(collapsed=False).add_to(m)
+
+# Collapsed Layer Control so mobile screens show the full Kisumu map cleanly
+folium.LayerControl(collapsed=True).add_to(m)
 m.save("index.html")
 
-# 7. Generate Static 2-Panel GIS Audit Chart for Upwork & README
+# 7. Generate Static 2-Panel GIS Audit Chart
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=150)
 
 sub_summary = (
@@ -198,27 +221,3 @@ axes[0].barh(sub_summary.index, sub_summary["mean_dist"], color="#0284c7", edgec
 axes[0].axvline(1000, color="#dc2626", linestyle="--", linewidth=1.5, label="1,000m Catchment Threshold")
 axes[0].set_title("Mean Euclidean Distance to Functional Water (m)", fontweight="bold", fontsize=11)
 axes[0].set_xlabel("Distance (Meters — UTM Zone 36S)")
-axes[0].legend(loc="lower right", fontsize=9)
-axes[0].grid(axis="x", alpha=0.3)
-
-buf_summary = (
-    gdf_hh_final.groupby("within_1km_water")["diarrhea_14d"]
-    .mean()
-    .mul(100)
-    .reindex(["Inside 1km Buffer", "Underserved (>1km)"])
-)
-bars = axes[1].bar(buf_summary.index, buf_summary.values, color=["#16a34a", "#dc2626"], width=0.5, edgecolor="#0f172a")
-axes[1].set_title("14-Day Household Diarrhea Incidence by Catchment Zone", fontweight="bold", fontsize=11)
-axes[1].set_ylabel("14-Day Diarrhea Incidence (%)")
-axes[1].set_ylim(0, max(buf_summary.values) * 1.25)
-axes[1].grid(axis="y", alpha=0.3)
-for bar in bars:
-    h = bar.get_height()
-    axes[1].text(bar.get_x() + bar.get_width() / 2, h + 1.2, f"{h:.1f}%", ha="center", fontweight="bold", fontsize=10)
-
-plt.suptitle("Kisumu Basin Spatial WASH & Epidemiological Accessibility Summary (n = 300)", fontweight="bold", fontsize=13)
-plt.tight_layout()
-plt.savefig("outputs/kisumu_gis_spatial_summary.png", bbox_inches="tight")
-plt.close()
-print("Built index.html, GeoJSON, and kisumu_gis_spatial_summary.png successfully.")
-
