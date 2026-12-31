@@ -10,7 +10,6 @@ os.makedirs("data", exist_ok=True)
 os.makedirs("outputs", exist_ok=True)
 np.random.seed(42)
 
-# 1. Define Kisumu Sub-County Zones (WGS84 / EPSG:4326)
 zones = [
     {"sub_county": "Nyalenda A & B", "lat": -0.1180, "lon": 34.7640},
     {"sub_county": "Manyatta",       "lat": -0.0950, "lon": 34.7820},
@@ -20,7 +19,6 @@ zones = [
     {"sub_county": "Kisumu West",    "lat": -0.0780, "lon": 34.7050},
 ]
 
-# 2. Generate Clean Water Points (Boreholes & Protected Kiosks)
 water_rows = []
 for i in range(18):
     z = zones[i % len(zones)]
@@ -33,11 +31,8 @@ for i in range(18):
         "lon": z["lon"] + np.random.normal(0, 0.008),
     })
 df_water = pd.DataFrame(water_rows)
-gdf_water = gpd.GeoDataFrame(
-    df_water, geometry=gpd.points_from_xy(df_water["lon"], df_water["lat"]), crs="EPSG:4326"
-)
+gdf_water = gpd.GeoDataFrame(df_water, geometry=gpd.points_from_xy(df_water["lon"], df_water["lat"]), crs="EPSG:4326")
 
-# 3. Generate Health Clinics
 clinic_rows = []
 for i in range(8):
     z = zones[i % len(zones)]
@@ -49,11 +44,8 @@ for i in range(8):
         "lon": z["lon"] + np.random.normal(0, 0.011),
     })
 df_clinics = pd.DataFrame(clinic_rows)
-gdf_clinics = gpd.GeoDataFrame(
-    df_clinics, geometry=gpd.points_from_xy(df_clinics["lon"], df_clinics["lat"]), crs="EPSG:4326"
-)
+gdf_clinics = gpd.GeoDataFrame(df_clinics, geometry=gpd.points_from_xy(df_clinics["lon"], df_clinics["lat"]), crs="EPSG:4326")
 
-# 4. Generate 300 Surveyed Households
 hh_rows = []
 for i in range(300):
     z = zones[np.random.choice(len(zones), p=[0.22, 0.20, 0.18, 0.15, 0.13, 0.12])]
@@ -66,11 +58,8 @@ for i in range(300):
         "lon": z["lon"] + np.random.normal(0, 0.014),
     })
 df_hh = pd.DataFrame(hh_rows)
-gdf_hh = gpd.GeoDataFrame(
-    df_hh, geometry=gpd.points_from_xy(df_hh["lon"], df_hh["lat"]), crs="EPSG:4326"
-)
+gdf_hh = gpd.GeoDataFrame(df_hh, geometry=gpd.points_from_xy(df_hh["lon"], df_hh["lat"]), crs="EPSG:4326")
 
-# 5. Reproject to UTM Zone 36S (EPSG:32736) for Metric Geoprocessing
 water_utm = gdf_water[gdf_water["status"] == "Functional"].to_crs("EPSG:32736")
 clinics_utm = gdf_clinics.to_crs("EPSG:32736")
 hh_utm = gdf_hh.to_crs("EPSG:32736")
@@ -79,12 +68,7 @@ hh_utm["dist_water_m"] = hh_utm.geometry.apply(lambda g: water_utm.distance(g).m
 hh_utm["dist_clinic_m"] = hh_utm.geometry.apply(lambda g: clinics_utm.distance(g).min()).round(1)
 hh_utm["within_1km_water"] = np.where(hh_utm["dist_water_m"] <= 1000, "Inside 1km Buffer", "Underserved (>1km)")
 
-risk_logit = (
-    -2.2
-    + 0.0012 * hh_utm["dist_water_m"]
-    + 1.05 * (1 - hh_utm["treated_water"])
-    + 0.85 * (1 - hh_utm["soap_available"])
-)
+risk_logit = -2.2 + 0.0012 * hh_utm["dist_water_m"] + 1.05 * (1 - hh_utm["treated_water"]) + 0.85 * (1 - hh_utm["soap_available"])
 prob = 1 / (1 + np.exp(-risk_logit))
 hh_utm["diarrhea_14d"] = np.random.binomial(1, prob)
 
@@ -97,9 +81,7 @@ def compute_gi_star(row):
     if n_k <= 1 or global_std == 0:
         return 0.0
     local_sum = neighbors["diarrhea_14d"].sum()
-    z_score = (local_sum - global_mean * n_k) / (
-        global_std * np.sqrt((len(hh_utm) * n_k - n_k**2) / (len(hh_utm) - 1))
-    )
+    z_score = (local_sum - global_mean * n_k) / (global_std * np.sqrt((len(hh_utm) * n_k - n_k**2) / (len(hh_utm) - 1)))
     return round(float(z_score), 2)
 
 hh_utm["gi_star_z"] = [compute_gi_star(r) for _, r in hh_utm.iterrows()]
@@ -109,7 +91,6 @@ hh_utm["hotspot_class"] = np.select(
     default="Not Significant"
 )
 
-# 6. Export GeoJSON & Build Clean Watermark-Free Interactive Web GIS Map
 gdf_hh_final = hh_utm.to_crs("EPSG:4326")
 gdf_hh_final.to_file("data/kisumu_wash_spatial_audit.geojson", driver="GeoJSON")
 
@@ -173,7 +154,6 @@ for _, r in gdf_clinics.iterrows():
     ).add_to(fac_layer)
 fac_layer.add_to(m)
 
-# Sleek Executive Dark-Header KPI Card + Complete 4-Item Legend (Includes Orange Needs Repair)
 summary_html = f"""
 <div style="position: fixed; bottom: 16px; left: 12px; z-index: 9999; background: rgba(255, 255, 255, 0.96);
             border-radius: 10px; box-shadow: 0 4px 16px rgba(15,23,42,0.22); font-family: 'Segoe UI', Arial, sans-serif;
@@ -204,14 +184,9 @@ m.get_root().html.add_child(folium.Element(summary_html))
 folium.LayerControl(collapsed=True).add_to(m)
 m.save("index.html")
 
-# 7. Generate Static 2-Panel GIS Audit Chart
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=150)
 
-sub_summary = (
-    gdf_hh_final.groupby("sub_county")
-    .agg(mean_dist=("dist_water_m", "mean"), diarrhea_pct=("diarrhea_14d", lambda s: s.mean() * 100))
-    .sort_values("mean_dist", ascending=True)
-)
+sub_summary = gdf_hh_final.groupby("sub_county").agg(mean_dist=("dist_water_m", "mean")).sort_values("mean_dist", ascending=True)
 axes[0].barh(sub_summary.index, sub_summary["mean_dist"], color="#0284c7", edgecolor="#0f172a", height=0.6)
 axes[0].axvline(1000, color="#dc2626", linestyle="--", linewidth=1.5, label="1,000m Catchment Threshold")
 axes[0].set_title("Mean Euclidean Distance to Functional Water (m)", fontweight="bold", fontsize=11)
@@ -219,6 +194,13 @@ axes[0].set_xlabel("Distance (Meters — UTM Zone 36S)")
 axes[0].legend(loc="lower right", fontsize=9)
 axes[0].grid(axis="x", alpha=0.3)
 
-buf_summary = (
-    gdf_hh_final.groupby("within_1km_water")["diarrhea_14d"]
-    .mean()
+buf_summary = gdf_hh_final.groupby("within_1km_water")["diarrhea_14d"].mean().mul(100).reindex(["Inside 1km Buffer", "Underserved (>1km)"])
+bars = axes[1].bar(buf_summary.index, buf_summary.values, color=["#16a34a", "#dc2626"], width=0.5, edgecolor="#0f172a")
+axes[1].set_title("14-Day Household Diarrhea Incidence by Catchment Zone", fontweight="bold", fontsize=11)
+axes[1].set_ylabel("14-Day Diarrhea Incidence (%)")
+axes[1].set_ylim(0, max(buf_summary.values) * 1.25)
+axes[1].grid(axis="y", alpha=0.3)
+for bar in bars:
+    h = bar.get_height()
+    axes[1].text(bar.get_x() + bar.get_width() / 2, h + 1.2, f"{h:.1f}%", ha="center", fontweight="bold", fontsize=10)
+
