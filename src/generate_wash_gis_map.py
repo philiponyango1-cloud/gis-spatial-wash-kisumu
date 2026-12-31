@@ -113,7 +113,6 @@ hh_utm["hotspot_class"] = np.select(
 gdf_hh_final = hh_utm.to_crs("EPSG:4326")
 gdf_hh_final.to_file("data/kisumu_wash_spatial_audit.geojson", driver="GeoJSON")
 
-# Use OpenStreetMap (zero API key watermark) + Esri World Imagery Satellite Layer
 m = folium.Map(location=[-0.0950, 34.7750], zoom_start=13, tiles="OpenStreetMap", name="Street Map (OSM)")
 
 folium.TileLayer(
@@ -124,7 +123,6 @@ folium.TileLayer(
     control=True
 ).add_to(m)
 
-# Layer 1: 1,000m Functional Water Catchment Buffers
 buffer_layer = folium.FeatureGroup(name="1,000m Water Catchment Buffers (UTM 36S)", show=True)
 water_buffers = water_utm.copy()
 water_buffers["geometry"] = water_buffers.geometry.buffer(1000)
@@ -136,13 +134,11 @@ for _, row in water_buffers.to_crs("EPSG:4326").iterrows():
     ).add_to(buffer_layer)
 buffer_layer.add_to(m)
 
-# Layer 2: Diarrhea Hotspot Heatmap
 heat_layer = folium.FeatureGroup(name="14-Day Diarrhea Hotspot Density (Gi*)", show=True)
 heat_data = [[r.lat, r.lon, r.diarrhea_14d] for _, r in gdf_hh_final.iterrows() if r.diarrhea_14d == 1]
 HeatMap(heat_data, radius=22, blur=16, min_opacity=0.4).add_to(heat_layer)
 heat_layer.add_to(m)
 
-# Layer 3: Surveyed Households Cluster
 hh_cluster = MarkerCluster(name="Surveyed Households (n=300)", show=False).add_to(m)
 for _, r in gdf_hh_final.iterrows():
     color = "#dc2626" if r["diarrhea_14d"] == 1 else "#16a34a"
@@ -161,7 +157,6 @@ for _, r in gdf_hh_final.iterrows():
         ),
     ).add_to(hh_cluster)
 
-# Layer 4: Functional Water Points & Health Clinics
 fac_layer = folium.FeatureGroup(name="Water Points & Health Clinics", show=True)
 for _, r in gdf_water.iterrows():
     folium.Marker(
@@ -178,11 +173,11 @@ for _, r in gdf_clinics.iterrows():
     ).add_to(fac_layer)
 fac_layer.add_to(m)
 
-# Sleek Executive Dark-Header KPI Card + Legend
+# Sleek Executive Dark-Header KPI Card + Complete 4-Item Legend (Includes Orange Needs Repair)
 summary_html = f"""
 <div style="position: fixed; bottom: 16px; left: 12px; z-index: 9999; background: rgba(255, 255, 255, 0.96);
             border-radius: 10px; box-shadow: 0 4px 16px rgba(15,23,42,0.22); font-family: 'Segoe UI', Arial, sans-serif;
-            width: 280px; overflow: hidden; border: 1px solid #cbd5e1;">
+            width: 285px; overflow: hidden; border: 1px solid #cbd5e1;">
   <div style="background: #0f172a; color: #f8fafc; padding: 10px 14px;">
     <div style="font-weight: 700; font-size: 13px; letter-spacing: 0.2px;">Kisumu Basin WASH &amp; GIS Audit</div>
     <div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">CRS: WGS84 (EPSG:4326) &rarr; UTM 36S (EPSG:32736)</div>
@@ -195,17 +190,17 @@ summary_html = f"""
       <span style="color:#dc2626;font-weight:700;">{gdf_hh_final[gdf_hh_final['dist_water_m']>1000]['diarrhea_14d'].mean()*100:.1f}%</span> vs.
       <span style="color:#16a34a;font-weight:700;">{gdf_hh_final[gdf_hh_final['dist_water_m']<=1000]['diarrhea_14d'].mean()*100:.1f}%</span>
     </div>
-    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0; font-size: 10.5px; color: #475569;">
-      <span style="color:#0284c7;">&#9679;</span> Water Point &nbsp;
-      <span style="color:#dc2626;">&#9679;</span> Health Clinic &nbsp;
-      <span style="color:#0369a1;">&#9711;</span> 1km Buffer
+    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0; font-size: 10.5px; color: #475569; line-height: 1.6;">
+      <span style="color:#0284c7;">&#9679;</span> Functional Water &nbsp;&nbsp;
+      <span style="color:#f97316;">&#9679;</span> Needs Repair<br>
+      <span style="color:#dc2626;">&#9679;</span> Health Clinic &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+      <span style="color:#0369a1;">&#9711;</span> 1km Service Buffer
     </div>
   </div>
 </div>
 """
 m.get_root().html.add_child(folium.Element(summary_html))
 
-# Collapsed Layer Control so mobile screens show the full Kisumu map cleanly
 folium.LayerControl(collapsed=True).add_to(m)
 m.save("index.html")
 
@@ -221,3 +216,9 @@ axes[0].barh(sub_summary.index, sub_summary["mean_dist"], color="#0284c7", edgec
 axes[0].axvline(1000, color="#dc2626", linestyle="--", linewidth=1.5, label="1,000m Catchment Threshold")
 axes[0].set_title("Mean Euclidean Distance to Functional Water (m)", fontweight="bold", fontsize=11)
 axes[0].set_xlabel("Distance (Meters — UTM Zone 36S)")
+axes[0].legend(loc="lower right", fontsize=9)
+axes[0].grid(axis="x", alpha=0.3)
+
+buf_summary = (
+    gdf_hh_final.groupby("within_1km_water")["diarrhea_14d"]
+    .mean()
