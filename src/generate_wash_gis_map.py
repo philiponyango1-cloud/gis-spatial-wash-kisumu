@@ -110,12 +110,13 @@ water_buffers["geometry"] = water_buffers.geometry.buffer(1000)
 for _, row in water_buffers.to_crs("EPSG:4326").iterrows():
     folium.GeoJson(
         row["geometry"],
-        style_function=lambda x: {"fillColor": "#0284c7", "color": "#0369a1", "weight": 2, "fillOpacity": 0.16},
+        style_function=lambda x: {"fillColor": "#0284c7", "color": "#0369a1", "weight": 2.2, "fillOpacity": 0.14},
         tooltip=f"{row['facility_id']} ({row['facility_type']}) — 1,000m Service Buffer"
     ).add_to(buffer_layer)
 buffer_layer.add_to(m)
 
-heat_layer = folium.FeatureGroup(name="14-Day Diarrhea Hotspot Density (Gi*)", show=True)
+# Optional Heatmap layer hidden by default (show=False) so rings and markers stay razor-sharp
+heat_layer = folium.FeatureGroup(name="14-Day Diarrhea Hotspot Density (Gi*)", show=False)
 heat_data = [[r.lat, r.lon, r.diarrhea_14d] for _, r in gdf_hh_final.iterrows() if r.diarrhea_14d == 1]
 HeatMap(heat_data, radius=22, blur=16, min_opacity=0.4).add_to(heat_layer)
 heat_layer.add_to(m)
@@ -202,5 +203,3 @@ axes[1].set_ylim(0, max(buf_summary.values) * 1.25)
 axes[1].grid(axis="y", alpha=0.3)
 for bar in bars:
     h = bar.get_height()
-    axes[1].text(bar.get_x() + bar.get_width() / 2, h + 1.2, f"{h:.1f}%", ha="center", fontweight="bold", fontsize=10)
-
