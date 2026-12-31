@@ -23,7 +23,7 @@ jobs:
       - name: Install GIS dependencies
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install numpy pandas geopandas shapely folium matplotlib
 
       - name: Run GIS Spatial Pipeline
         run: |
@@ -40,4 +40,3 @@ jobs:
           git add index.html data/kisumu_wash_spatial_audit.geojson outputs/kisumu_gis_spatial_summary.png
           git diff --staged --quiet || git commit -m "Auto-build interactive GIS map, GeoJSON, and summary chart"
           git push
-          
